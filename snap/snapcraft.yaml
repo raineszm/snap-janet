@@ -12,8 +12,8 @@ description: |
   jpm invokes the system C compiler to build native modules, so this is
   a classic snap and must be installed with `snap install --classic`.
 
-  `jpm install` writes user packages to `$SNAP_COMMON/janet` so they
-  persist across snap revisions.
+  `jpm install` writes user packages to `$SNAP_USER_COMMON/janet` so they
+  persist across snap revisions without sudo.
 contact: https://github.com/janet-lang/janet/issues
 issues: https://github.com/janet-lang/janet/issues
 source-code: https://github.com/janet-lang/janet
@@ -33,28 +33,30 @@ platforms:
 lint:
   ignore:
     - library:
-      - usr/lib/libjanet.so*
+        - usr/lib/libjanet.so*
 
 # Janet and jpm subprocesses should resolve the bundled interpreter first.
 environment:
   PATH: $SNAP/usr/bin:$PATH
-  JANET_PATH: $SNAP_COMMON/janet/lib/janet:$SNAP/usr/lib/janet
+  JANET_PATH: $SNAP_USER_COMMON/janet/lib/janet:$SNAP/usr/lib/janet
 
 apps:
   janet:
     command: usr/bin/janet
   jpm:
+    command-chain:
+      - usr/bin/jpm-user-dirs
     command: usr/bin/jpm
     # jpm reads these at startup (config.janet read-env-variables) and
-    # routes installs to writable paths under $SNAP_COMMON. Without these
-    # the modpath falls back to /usr/lib/janet (read-only in a snap) and
-    # jpm install fails.
+    # routes installs to writable per-user paths. Without these the modpath
+    # falls back to /usr/lib/janet (read-only in a snap) and jpm install
+    # either needs sudo or fails.
     environment:
-      JANET_MODPATH: $SNAP_COMMON/janet/lib/janet
-      JANET_BINPATH: $SNAP_COMMON/janet/bin
-      JANET_LIBPATH: $SNAP_COMMON/janet/lib
-      JANET_HEADERPATH: $SNAP_COMMON/janet/include/janet
-      JANET_MANPATH: $SNAP_COMMON/janet/share/man/man1
+      JANET_MODPATH: $SNAP_USER_COMMON/janet/lib/janet
+      JANET_BINPATH: $SNAP_USER_COMMON/janet/bin
+      JANET_LIBPATH: $SNAP_USER_COMMON/janet/lib
+      JANET_HEADERPATH: $SNAP_USER_COMMON/janet/include/janet
+      JANET_MANPATH: $SNAP_USER_COMMON/janet/share/man/man1
 
 parts:
   janet:
@@ -78,7 +80,7 @@ parts:
       # to /usr/local/lib/janet, which then leaks into the jpm binscript's
       # hardcoded syspath and sends jpm source files to
       # $DESTDIR/usr/local/lib/janet/jpm/ — both invisible to runtime
-      # JANET_PATH=$SNAP_COMMON/janet/lib/janet:$SNAP/usr/lib/janet.
+      # JANET_PATH=$SNAP_USER_COMMON/janet/lib/janet:$SNAP/usr/lib/janet.
       make -j"$(nproc)" PREFIX=/usr
       craftctl set version="$(./build/janet -e '(print janet/version)')"
       make install \
@@ -93,6 +95,18 @@ parts:
           -e '1s|^#!.*|#!/usr/bin/env janet|' \
           -e 's|(put root-env :syspath "/usr/lib/janet")|(put root-env :syspath (string (os/getenv "SNAP") "/usr/lib/janet"))|' \
           "$CRAFT_PART_INSTALL/usr/bin/jpm"
+      cat > "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs" <<'EOF'
+      #!/bin/sh
+      set -e
+      mkdir -p \
+          "$SNAP_USER_COMMON/janet/bin" \
+          "$SNAP_USER_COMMON/janet/lib/janet" \
+          "$SNAP_USER_COMMON/janet/include/janet" \
+          "$SNAP_USER_COMMON/janet/share/man/man1"
+      ln -sf "$SNAP/usr/include/janet/janet.h" "$SNAP_USER_COMMON/janet/include/janet/janet.h"
+      exec "$@"
+      EOF
+      chmod +x "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs"
       # make install-jpm-git returns 0 even if the binscript task silently
       # no-ops, so guard with an explicit check. Build fails loudly here
       # rather than producing a snap that "looks fine" until you run it.
