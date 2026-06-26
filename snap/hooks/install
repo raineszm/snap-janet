@@ -1,0 +1,9 @@
+#!/bin/sh
+# jpm's install-rule uses os/mkdir on these parent dirs (not -p), so they
+# must exist before the first `jpm install` runs. Run once on snap install.
+set -e
+mkdir -p \
+    "$SNAP_COMMON/janet/bin" \
+    "$SNAP_COMMON/janet/lib/janet" \
+    "$SNAP_COMMON/janet/include/janet" \
+    "$SNAP_COMMON/janet/share/man/man1"

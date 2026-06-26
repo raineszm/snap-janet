@@ -1,0 +1,99 @@
+name: janet
+title: Janet
+base: core26
+adopt-info: janet
+summary: Janet programming language and jpm package manager
+description: |
+  Janet is a functional and imperative programming language and bytecode
+  interpreter. This snap bundles the Janet interpreter together with jpm,
+  the Janet Project Manager, so you can build, install, and run Janet
+  programs and modules with a single command.
+
+  jpm invokes the system C compiler to build native modules, so this is
+  a classic snap and must be installed with `snap install --classic`.
+
+  `jpm install` writes user packages to `$SNAP_COMMON/janet` so they
+  persist across snap revisions.
+contact: https://github.com/janet-lang/janet/issues
+issues: https://github.com/janet-lang/janet/issues
+source-code: https://github.com/janet-lang/janet
+website: https://janet-lang.org
+license: MIT
+grade: stable
+confinement: classic
+
+platforms:
+  amd64:
+  arm64:
+
+# libjanet.so is shipped so users can embed janet in their own programs
+# (via -ljanet / dlopen). Nothing inside the snap links to it, so the
+# library linter reports it as unused. Per the library linter docs, that's
+# the dynamic-loading case — ignore it rather than remove it.
+lint:
+  ignore:
+    - library:
+      - usr/lib/libjanet.so*
+
+# Janet and jpm subprocesses should resolve the bundled interpreter first.
+environment:
+  PATH: $SNAP/usr/bin:$PATH
+  JANET_PATH: $SNAP_COMMON/janet/lib/janet:$SNAP/usr/lib/janet
+
+apps:
+  janet:
+    command: usr/bin/janet
+  jpm:
+    command: usr/bin/jpm
+    # jpm reads these at startup (config.janet read-env-variables) and
+    # routes installs to writable paths under $SNAP_COMMON. Without these
+    # the modpath falls back to /usr/lib/janet (read-only in a snap) and
+    # jpm install fails.
+    environment:
+      JANET_MODPATH: $SNAP_COMMON/janet/lib/janet
+      JANET_BINPATH: $SNAP_COMMON/janet/bin
+      JANET_LIBPATH: $SNAP_COMMON/janet/lib
+      JANET_HEADERPATH: $SNAP_COMMON/janet/include/janet
+      JANET_MANPATH: $SNAP_COMMON/janet/share/man/man1
+
+parts:
+  janet:
+    plugin: nil
+    source: https://github.com/janet-lang/janet.git
+    source-tag: v1.41.2
+    source-depth: 1
+    # patchelf the ELF binaries/libs so the classic linter sees the
+    # base-snap dynamic linker (/snap/core26/current/lib64/ld-linux-x86-64.so.2)
+    # and rpath (/snap/core26/current/lib/x86_64-linux-gnu). Also fixes
+    # the same rpath warning on libjanet.so.1.41.2.
+    build-attributes:
+      - enable-patchelf
+    build-packages:
+      - build-essential
+      - git
+    override-build: |
+      set -eux
+      # Build janet itself with PREFIX=/usr so JANET_PATH=/usr/lib/janet
+      # is compiled into the binary. Without this, the binary defaults
+      # to /usr/local/lib/janet, which then leaks into the jpm binscript's
+      # hardcoded syspath and sends jpm source files to
+      # $DESTDIR/usr/local/lib/janet/jpm/ — both invisible to runtime
+      # JANET_PATH=$SNAP_COMMON/janet/lib/janet:$SNAP/usr/lib/janet.
+      make -j"$(nproc)" PREFIX=/usr
+      craftctl set version="$(./build/janet -e '(print janet/version)')"
+      make install \
+          PREFIX=/usr \
+          DESTDIR="$CRAFT_PART_INSTALL"
+      make install-jpm-git \
+          PREFIX=/usr \
+          DESTDIR="$CRAFT_PART_INSTALL"
+      # jpm's binscript is generated for a host /usr install. In the snap,
+      # invoke janet through PATH and load bundled jpm modules from $SNAP.
+      sed -i \
+          -e '1s|^#!.*|#!/usr/bin/env janet|' \
+          -e 's|(put root-env :syspath "/usr/lib/janet")|(put root-env :syspath (string (os/getenv "SNAP") "/usr/lib/janet"))|' \
+          "$CRAFT_PART_INSTALL/usr/bin/jpm"
+      # make install-jpm-git returns 0 even if the binscript task silently
+      # no-ops, so guard with an explicit check. Build fails loudly here
+      # rather than producing a snap that "looks fine" until you run it.
+      test -x "$CRAFT_PART_INSTALL/usr/bin/jpm"
