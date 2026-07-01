@@ -47,6 +47,12 @@ apps:
     command-chain:
       - usr/bin/jpm-user-dirs
     command: usr/bin/jpm
+  janet-format:
+    # Ships with the spork bundle, which is staged into
+    # usr/lib/janet/bin/. The shebang is `#!/usr/bin/env janet`, so the
+    # snap's top-level PATH picks up the bundled interpreter and the
+    # runtime JANET_PATH resolves `spork/fmt` and `spork/argparse`.
+    command: usr/lib/janet/bin/janet-format
     # jpm reads these at startup (config.janet read-env-variables) and
     # routes installs to writable per-user paths. Without these the modpath
     # falls back to /usr/lib/janet (read-only in a snap) and jpm install
