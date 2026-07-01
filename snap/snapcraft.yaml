@@ -68,7 +68,7 @@ parts:
       chmod 0755 "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs"
 
   janet:
-    plugin: nil
+    plugin: make
     source: https://github.com/janet-lang/janet.git
     source-tag: v1.41.2
     source-depth: 1
@@ -81,38 +81,27 @@ parts:
     build-packages:
       - build-essential
       - git
+    # The janet Makefile's install target creates $(DESTDIR)$(JANET_PATH).
+    # If JANET_PATH is imported from env as the install-prefixed value
+    # (e.g. via build-environment), the result is doubled
+    # (root/parts/.../root/parts/.../lib/janet). Setting JANET_PATH via
+    # `export` in override-build (instead of build-environment) avoids
+    # that — the makefile's `JANET_PATH?=$(LIBDIR)/janet` then falls
+    # through to its default. We re-export the install-prefixed value
+    # at the top of override-build so jpm/spork's bundle install still
+    # finds modules at the install location.
+    make-parameters:
+      - PREFIX=/usr
     override-build: |
       set -eux
-      # JANET_PATH is compiled into the janet binary as "/usr/lib/janet",
-      # which doesn't exist in a clean LXD build environment. jpm/spork's
-      # bundle install calls os/realpath on the syspath and fails. Export
-      # the DESTDIR-prefixed path so the binary resolves modules (and
-      # bundle/install writes them) at the install location.
       export JANET_PATH="$CRAFT_PART_INSTALL/usr/lib/janet"
-      # Build janet itself with PREFIX=/usr so JANET_PATH=/usr/lib/janet
-      # is compiled into the binary. Without this, the binary defaults
-      # to /usr/local/lib/janet, which then leaks into the jpm binscript's
-      # hardcoded syspath and sends jpm source files to
-      # $DESTDIR/usr/local/lib/janet/jpm/ — both invisible to runtime
-      # JANET_PATH=$SNAP_USER_COMMON/janet/lib/janet:$SNAP/usr/lib/janet.
-      make -j"$(nproc)" PREFIX=/usr
+      craftctl default
       craftctl set version="$(./build/janet -e '(print janet/version)')"
-      make install \
-          PREFIX=/usr \
-          DESTDIR="$CRAFT_PART_INSTALL"
-      make install-jpm-git \
-          PREFIX=/usr \
-          DESTDIR="$CRAFT_PART_INSTALL"
-      make install-spork-git \
-          PREFIX=/usr \
-          DESTDIR="$CRAFT_PART_INSTALL"
+      make install-jpm-git PREFIX=/usr DESTDIR="$CRAFT_PART_INSTALL"
+      make install-spork-git PREFIX=/usr DESTDIR="$CRAFT_PART_INSTALL"
       # jpm's binscript is generated for a host /usr install. In the snap,
       # invoke janet through PATH and load bundled jpm modules from $SNAP.
-      sed -i \
-          -e '1s|^#!.*|#!/usr/bin/env janet|' \
-          -e 's|(put root-env :syspath "/usr/lib/janet")|(put root-env :syspath (string (os/getenv "SNAP") "/usr/lib/janet"))|' \
-          "$CRAFT_PART_INSTALL/usr/bin/jpm"
-      # make install-jpm-git returns 0 even if the binscript task silently
-      # no-ops, so guard with an explicit check. Build fails loudly here
-      # rather than producing a snap that "looks fine" until you run it.
+      sed -i -e '1s|^#!.*|#!/usr/bin/env janet|' \
+             -e 's|(put root-env :syspath "/usr/lib/janet")|(put root-env :syspath (string (os/getenv "SNAP") "/usr/lib/janet"))|' \
+             "$CRAFT_PART_INSTALL/usr/bin/jpm"
       test -x "$CRAFT_PART_INSTALL/usr/bin/jpm"
