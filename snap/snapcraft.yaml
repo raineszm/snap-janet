@@ -59,6 +59,14 @@ apps:
       JANET_MANPATH: $SNAP_USER_COMMON/janet/share/man/man1
 
 parts:
+  jpm-user-dirs:
+    plugin: dump
+    source: snap/local
+    source-type: local
+    override-build: |
+      craftctl default
+      chmod 0755 "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs"
+
   janet:
     plugin: nil
     source: https://github.com/janet-lang/janet.git
@@ -89,24 +97,15 @@ parts:
       make install-jpm-git \
           PREFIX=/usr \
           DESTDIR="$CRAFT_PART_INSTALL"
+      make install-spork-git \
+          PREFIX=/usr \
+          DESTDIR="$CRAFT_PART_INSTALL"
       # jpm's binscript is generated for a host /usr install. In the snap,
       # invoke janet through PATH and load bundled jpm modules from $SNAP.
       sed -i \
           -e '1s|^#!.*|#!/usr/bin/env janet|' \
           -e 's|(put root-env :syspath "/usr/lib/janet")|(put root-env :syspath (string (os/getenv "SNAP") "/usr/lib/janet"))|' \
           "$CRAFT_PART_INSTALL/usr/bin/jpm"
-      cat > "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs" <<'EOF'
-      #!/bin/sh
-      set -e
-      mkdir -p \
-          "$SNAP_USER_COMMON/janet/bin" \
-          "$SNAP_USER_COMMON/janet/lib/janet" \
-          "$SNAP_USER_COMMON/janet/include/janet" \
-          "$SNAP_USER_COMMON/janet/share/man/man1"
-      ln -sf "$SNAP/usr/include/janet/janet.h" "$SNAP_USER_COMMON/janet/include/janet/janet.h"
-      exec "$@"
-      EOF
-      chmod +x "$CRAFT_PART_INSTALL/usr/bin/jpm-user-dirs"
       # make install-jpm-git returns 0 even if the binscript task silently
       # no-ops, so guard with an explicit check. Build fails loudly here
       # rather than producing a snap that "looks fine" until you run it.
