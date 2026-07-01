@@ -83,6 +83,12 @@ parts:
       - git
     override-build: |
       set -eux
+      # JANET_PATH is compiled into the janet binary as "/usr/lib/janet",
+      # which doesn't exist in a clean LXD build environment. jpm/spork's
+      # bundle install calls os/realpath on the syspath and fails. Export
+      # the DESTDIR-prefixed path so the binary resolves modules (and
+      # bundle/install writes them) at the install location.
+      export JANET_PATH="$CRAFT_PART_INSTALL/usr/lib/janet"
       # Build janet itself with PREFIX=/usr so JANET_PATH=/usr/lib/janet
       # is compiled into the binary. Without this, the binary defaults
       # to /usr/local/lib/janet, which then leaks into the jpm binscript's
